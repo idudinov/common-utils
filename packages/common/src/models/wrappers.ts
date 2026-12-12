@@ -6,7 +6,7 @@ export function withLabel<T, TModel extends IValueModel<T>, TLabel = string>(mod
     Object.defineProperty(model, 'label', {
         configurable: true,
         enumerable: false,
-        get() { return Getter.getValue(_label); },
+        get() { return Getter.toValue(_label); },
     });
 
     return model as TModel & ILabel<TLabel>;
@@ -47,7 +47,7 @@ export function spyModel<T, TModel extends (IValueModel<T> & object)>(model: TMo
             }
         },
         get() {
-            let res: T | null = null;
+            let res: T | null;
             if (valueGetter) {
                 res = valueGetter.call(model) as T;
             } else {

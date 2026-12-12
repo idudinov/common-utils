@@ -92,7 +92,7 @@ export class ParallelQueue extends Loggable {
     }
 
     private async tryStartQueue() {
-        let current: QueueItem[] | null = null;
+        let current: QueueItem[] | null;
         let iterations = 0;
         let totalItems = 0;
 

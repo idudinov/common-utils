@@ -186,7 +186,7 @@ export class PromiseExtended<T, TCustomErrors extends Record<string, unknown> = 
             return err.data;
         }
 
-        let message = '';
+        let message: string;
         if (Array.isArray(err)) {
             message = err.map(e => (e as Error).message).join('\n');
         } else {

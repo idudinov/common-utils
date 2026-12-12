@@ -148,10 +148,10 @@ export class TransitionObserver<T> extends Loggable implements IDisposable {
     };
 
     private _checkValue = (v: T) => {
-        let trigger = false;
+        let trigger: boolean;
 
-        const from = Getter.getValue(this._from);
-        const to = Getter.getValue(this._to);
+        const from = Getter.toValue(this._from);
+        const to = Getter.toValue(this._to);
 
         if (this._filter && !this._filter(v, this._prev)) {
             trigger = false;

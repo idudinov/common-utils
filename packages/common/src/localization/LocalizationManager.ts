@@ -65,7 +65,7 @@ export class LocalizationManager<TLocaleType extends string, TStrings extends An
 
         // async part is separated to make the method synchronous
         return (async () => {
-            let result: TStrings | null = null;
+            let result: TStrings | null;
             try {
                 result = await loader();
             } catch (e) {

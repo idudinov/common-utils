@@ -35,7 +35,7 @@ export const staticFactory = (strings: readonly string[]): StaticBuilder => {
 };
 
 export function constructStatic(input: StaticInput): StaticBuilder & { asOptional?(): never; } {
-    let staticPath: string | undefined = undefined;
+    let staticPath: string | undefined;
 
     /* istanbul ignore else  -- @preserve */
     if (Array.isArray(input)) {

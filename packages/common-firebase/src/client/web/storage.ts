@@ -70,7 +70,7 @@ export class FirebaseStorage extends Loggable implements IFirebaseStorage {
         const pp = progress || NoOp;
 
         const fileRef = getRef(FirebaseStorageRaw.value, storagePath);
-        let size = 0;
+        let size: number;
 
         if (typeof blob === 'string') {
             pp(0);

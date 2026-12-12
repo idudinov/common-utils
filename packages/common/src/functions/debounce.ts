@@ -74,7 +74,7 @@ export class DebounceAction<T = any> extends Loggable {
             // The reason for not doing that 👆 is there's still a valid case when previous is still working but it's legit to start a new one (e.g. some state has changed already)
             this.logger.warn('[DebounceAction] DEBOUNCE LOCKED, but another call is forced. Skipping since the behavior is undefined.');
         } else if (cb) {
-            let result: T | undefined = undefined;
+            let result: T | undefined;
             const lockId = random(1, 1_000_000);
             try {
                 this._locked = lockId;
