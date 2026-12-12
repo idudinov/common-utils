@@ -44,10 +44,12 @@ describe('declaration', () => {
                     await next();
                 },
             } as any)
-            .useFunctionsMap({ foo: async data => {
-                str += '_';
-                return data + 1;
-            } });
+            .useFunctionsMap({
+                foo: async data => {
+                    str += '_';
+                    return data + 1;
+                },
+            });
 
         endpointV1.use((_ctx, next) => { str += '3'; return next(); });
 
@@ -61,7 +63,7 @@ describe('declaration', () => {
 
 describe('broken api', () => {
 
-    describe('v1 – not initialized', () => {
+    test('v1 – not initialized', async () => {
         const mockMiddleware = vi.fn();
         const v1_endpoint = new FunctionCompositeFactory(TestApi.Api())
             .use((_ctx, next) => { mockMiddleware(); return next(); });
@@ -69,44 +71,37 @@ describe('broken api', () => {
         const v1 = wrapEndpoint(v1_endpoint);
         const v1_foo = getNestedFunction(v1, 'foo');
 
-        it('throws not found – arg is null', async () => {
-            await expect(
-                v1(null as any),
-            ).rejects.toThrowError('Expected fields: input');
-        });
+        // throws not found – arg is null
+        await expect(
+            v1(null as any),
+        ).rejects.toThrow('Expected fields: input');
 
-        it('throws not found – arg is empty object', async () => {
-            await expect(
-                v1({ }),
-            ).rejects.toMatchObject(AppHttpError.InvalidArguments());
-        });
+        // throws not found – arg is empty object
+        await expect(
+            v1({}),
+        ).rejects.toMatchObject(AppHttpError.InvalidArguments());
 
-        it('throws not found – arg is correct', async () => {
-            await expect(
-                v1_foo(1),
-            ).rejects.toThrowError('Not found');
-        });
+        // throws not found – arg is correct
+        await expect(
+            v1_foo(1),
+        ).rejects.toThrow('Not found');
 
-        it('mock has been called', () => {
-            expect(mockMiddleware).toBeCalledTimes(3);
-        });
+        expect(mockMiddleware).toHaveBeenCalledTimes(3);
     });
 
-    describe('v2 – now works with handler', () => {
+    test('v2 – now works with handler', async () => {
         const v2 = wrapEndpoint(new FunctionCompositeFactory(TestApi.Api())
             .useFunctionsMap({
                 foo: async (data) => data + 1,
             }));
         const v2_foo = getNestedFunction(v2, 'foo');
 
-        it('correctly returns', async () => {
-            await expect(
-                v2_foo(1),
-            ).resolves.toEqual(2);
-        });
+        await expect(
+            v2_foo(1),
+        ).resolves.toEqual(2);
     });
 
-    describe('v3 – empty middleware', () => {
+    test('v3 – empty middleware', async () => {
         const v3 = wrapEndpoint(new FunctionCompositeFactory(TestApi.Api())
             .use(async () => { /* */ })
             .useFunctionsMap({
@@ -115,14 +110,12 @@ describe('broken api', () => {
         );
         const v3_foo = getNestedFunction(v3, 'foo');
 
-        it('detects empty middleware', async () => {
-            await expect(
-                v3_foo(1),
-            ).rejects.toThrowError('the middleware did not call next');
-        });
+        await expect(
+            v3_foo(1),
+        ).rejects.toThrow('the middleware did not call next');
     });
 
-    describe('v4 – fixed middleware', () => {
+    test('v4 – fixed middleware', async () => {
         const v4 = wrapEndpoint(new FunctionCompositeFactory(TestApi.Api())
             .use((ctx, next) => {
                 ctx.input.foo = (ctx.input.foo || 0) + 1;
@@ -134,11 +127,9 @@ describe('broken api', () => {
         );
         const v4_foo = getNestedFunction(v4, 'foo');
 
-        it('detects empty middleware', async () => {
-            await expect(
-                v4_foo(1),
-            ).resolves.toEqual(3);
-        });
+        await expect(
+            v4_foo(1),
+        ).resolves.toEqual(3);
     });
 
     describe('v5 - outer initialization works', () => {
