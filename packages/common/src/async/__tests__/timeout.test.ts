@@ -93,6 +93,5 @@ describe('Timeouts', () => {
         expect(onCancel).not.toBeUndefined();
         await expect(p2).resolves.not.toThrow();
         onCancel!();
-        onCancel = undefined;
     });
 });

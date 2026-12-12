@@ -111,6 +111,7 @@ describe('LogicModel', () => {
 
         await expect(p1).resolves.toBe(123);
         await expect(p2).resolves.toBeUndefined();
+        // eslint-disable-next-line @typescript-eslint/await-thenable
         await expect(p3.toSuccessPromise()).resolves.toBeFalse();
         await expect(p4).resolves.toBe(123);
         await expect(p5).resolves.toBe(123);

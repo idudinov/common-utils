@@ -128,7 +128,7 @@ export class ObjectMath<T extends object> extends ObjectOps<T> implements IObjec
                 return DELETE;
             }
 
-            let r = 0;
+            let r: number;
             if (stripNegatives === 'zero') {
                 r = 0;
             } else {

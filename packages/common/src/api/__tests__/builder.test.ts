@@ -126,7 +126,6 @@ describe('api/builder', () => {
         expect(lastRequestConfigCalled).not.toBeNull();
         expect(lastRequestConfigCalled!._meta.api === Apis.inner).toBeTrue();
 
-        lastRequestConfigCalled = null;
         request.mockClear();
 
         // call 2
