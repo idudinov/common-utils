@@ -1,6 +1,6 @@
 {
   "name": "@zajno/common",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "description": "Zajno's re-usable utilities for JS/TS projects",
   "private": false,
   "type": "module",
@@ -29,6 +29,7 @@
     "update-exports": "task update-exports",
     "lint": "task lint",
     "test": "task test",
+    "bench": "task bench",
     "check": "task check",
     "check:publish": "task check:publish",
     "publish:local": "task publish:local",

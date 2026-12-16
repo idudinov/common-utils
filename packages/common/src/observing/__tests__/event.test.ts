@@ -153,7 +153,7 @@ describe('Event', () => {
 
         // test that `createLogger` was called
         // mock `createLogger` so we can check arguments passed to it and we should return our mock logger
-        const createLogger = vi.fn<Logger.ILoggerFactory>((_name, _mode) => mockLogger);
+        const createLogger = vi.fn<Logger.ILoggerFactory>((_name, _mode?) => mockLogger);
         e.setLoggerFactory(createLogger, 'test');
 
         expect(createLogger).toHaveBeenCalledWith('[Event:test]');

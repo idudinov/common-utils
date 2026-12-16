@@ -1,3 +1,8 @@
+import { defineConfig, mergeConfig } from 'vitest/config';
 import { baseConfig } from '../../vitest.config.mjs';
 
-export default baseConfig;
+export default mergeConfig(baseConfig, defineConfig({
+  test: {
+    execArgv: ['--expose-gc'],
+  },
+}));
