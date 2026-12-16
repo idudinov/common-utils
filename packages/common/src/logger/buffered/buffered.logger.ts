@@ -1,5 +1,5 @@
 import { clamp } from '../../math/calc.js';
-import { LogLevels, type LogLevelValues, type ILogger, type LoggerFunction } from '../types.js';
+import { type ILogger, LogLevels, type LogLevelTypes, type LogLevelValues } from '../types.js';
 import { BaseBufferedLogger, type LogEntry } from './base.js';
 
 const Prefixes: Record<LogLevelValues, string> = {
@@ -8,19 +8,19 @@ const Prefixes: Record<LogLevelValues, string> = {
     [3]: '\n\t---> [ERROR]',
 };
 
+const Methods: Record<number, LogLevelTypes> = {
+    [LogLevels.log]: 'log',
+    [LogLevels.warn]: 'warn',
+    [LogLevels.error]: 'error',
+};
+
 export class BufferedLogger extends BaseBufferedLogger {
 
     private readonly _target: ILogger;
-    private _binded: Record<number, LoggerFunction>;
 
     constructor(name: string, target: ILogger) {
         super(name);
         this._target = target;
-        this._binded = {
-            [LogLevels.log]: this._target.log.bind(this._target),
-            [LogLevels.warn]: this._target.warn.bind(this._target),
-            [LogLevels.error]: this._target.error.bind(this._target),
-        };
     }
 
     protected doFlush(buffer: LogEntry[]) {
@@ -42,6 +42,6 @@ export class BufferedLogger extends BaseBufferedLogger {
 
         maxLevel = clamp(maxLevel, LogLevels.log, LogLevels.error);
 
-        this._binded[maxLevel](...result);
+        this._target[Methods[maxLevel]](...result);
     }
 }

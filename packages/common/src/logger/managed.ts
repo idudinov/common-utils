@@ -1,5 +1,5 @@
-import { EMPTY_FUNCTION } from './empty.js';
-import type { ILogger, LoggerFunction, LogLevelTypes } from './types.js';
+import { BoundLogger } from './bound.js';
+import type { ILogger } from './types.js';
 
 /**
  * Tells an {@link IManagedLoggerSource} which implementation a {@link ManagedLogger} needs.
@@ -16,31 +16,25 @@ export type ManagedLoggerRole =
 
 /** What a {@link ManagedLogger} follows. */
 export interface IManagedLoggerSource {
-    /** Returns a value that differs from the one returned before any change that may alter what {@link resolve} returns. */
-    revision(): number;
+    /** Changes after every change that may alter what {@link resolve} returns. */
+    readonly revision: number;
 
     /** Returns the logger `role` currently resolves to, or `null` when it resolves to none. */
     resolve(role: ManagedLoggerRole): ILogger | null;
 }
 
 /**
- * A logger that follows its {@link IManagedLoggerSource}.
+ * A {@link BoundLogger} that follows its {@link IManagedLoggerSource}.
  *
  * Guarantees:
- * - A log function read after the source changed uses the changed implementation.
- * - A log function that was read keeps its implementation when the source changes.
- * - A log function it returns calls the implementation with no frame of this class in between.
+ * - A log function read after the source changed calls the changed implementation.
  */
-export class ManagedLogger implements ILogger {
+export class ManagedLogger extends BoundLogger {
     private _source: IManagedLoggerSource | null;
     private readonly _role: ManagedLoggerRole;
-    private readonly _name: string | null;
 
     private _revision = 0;
     private _implementation: ILogger | null = null;
-    private _log: LoggerFunction | null = null;
-    private _warn: LoggerFunction | null = null;
-    private _error: LoggerFunction | null = null;
 
     /**
      * @param source - What the logger follows.
@@ -48,34 +42,16 @@ export class ManagedLogger implements ILogger {
      * @param role - Handed to {@link IManagedLoggerSource.resolve}.
      */
     constructor(source: IManagedLoggerSource, name: string | undefined, role: ManagedLoggerRole) {
+        super(name);
         this._source = source;
-        this._name = name || null;
         this._role = role;
         this._refresh(source);
     }
-
-    /** Prepended to every message, or `null` when the logger has none. */
-    public get name() { return this._name; }
 
     /** Whether the logger currently has an implementation to forward to. */
     public get isEnabled() {
         this._sync();
         return this._implementation !== null;
-    }
-
-    public get log() {
-        this._sync();
-        return this._log ??= this._bind('log');
-    }
-
-    public get warn() {
-        this._sync();
-        return this._warn ??= this._bind('warn');
-    }
-
-    public get error() {
-        this._sync();
-        return this._error ??= this._bind('error');
     }
 
     /** Whether the logger was created with `source` and has not been detached. */
@@ -93,38 +69,24 @@ export class ManagedLogger implements ILogger {
         this._source = null;
 
         if (terminate) {
-            this._setImplementation(null);
+            this._implementation = null;
         }
+    }
+
+    protected currentImplementation() {
+        this._sync();
+        return this._implementation;
     }
 
     private _sync() {
         const source = this._source;
-        if (source && source.revision() !== this._revision) {
+        if (source && source.revision !== this._revision) {
             this._refresh(source);
         }
     }
 
     private _refresh(source: IManagedLoggerSource) {
-        this._revision = source.revision();
-        this._setImplementation(source.resolve(this._role));
-    }
-
-    private _setImplementation(implementation: ILogger | null) {
-        this._implementation = implementation;
-        this._log = null;
-        this._warn = null;
-        this._error = null;
-    }
-
-    private _bind(method: LogLevelTypes): LoggerFunction {
-        const implementation = this._implementation;
-        if (!implementation) {
-            return EMPTY_FUNCTION;
-        }
-
-        // A bound function adds no stack frame between the caller and the implementation.
-        return this._name
-            ? implementation[method].bind(implementation, this._name)
-            : implementation[method].bind(implementation);
+        this._revision = source.revision;
+        this._implementation = source.resolve(this._role);
     }
 }

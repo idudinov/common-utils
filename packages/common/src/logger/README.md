@@ -63,9 +63,14 @@ Memory:
 - The manager holds no reference to its loggers, so a logger the app drops is garbage-collected.
   A logger per request or per object is safe, and needs no `detach`.
 
-Log functions:
-- A log function is bound straight to its implementation, with the logger's name as its first argument, so devtools show the line that called it.
-- A function taken from a logger, such as `const { log } = logger`, keeps the implementation it had when it was read and does not follow later changes.
+Log functions, for every logger in this package, `ConsoleLogger` and `ProxyLogger` included:
+- A log function is bound straight to the current function of its implementation, with the logger's name as its first argument, so devtools show the line that called it.
+- A logger picks up a function that its implementation replaced, such as a `ConsoleLogger` being disabled, on the next read.
+- `log`, `warn` and `error` are getters, so assigning them fails and spreading a logger copies none of them.
+  To change what a logger does, give it another implementation, through `setMode`, a destination or `ProxyLogger.setLogger`.
+  To watch its calls in a test, spy on the implementation; `vi.spyOn(logger, 'log')` needs the `'get'` access type.
+- A function taken from a logger, such as `const { log } = logger`, keeps the function it was bound to when it was read and does not follow later changes.
+  Code that keeps a logger, such as `BufferedLogger`, reads its log functions at each call.
 - With destinations, a log call goes through a function that forwards it to every target, so devtools show that function's line instead of the caller's.
   Chrome DevTools show the caller's line when the package's files are on their ignore list; Vite puts `node_modules` there by default through source maps.
 
@@ -73,6 +78,7 @@ Log functions:
 
 - `BaseLoggersManager<TLogger>` holds the mode, the destinations and `expose()`; a subclass creates its loggers and decides, in `onChanged`, how they learn about a change.
 - A subclass can reuse `ManagedLogger`: the logger follows any `IManagedLoggerSource`, which tells it when something changed and what its `ManagedLoggerRole` resolves to.
+- A logger of its own extends `BoundLogger` and returns its implementation from `currentImplementation()`, which runs on every read of a log function; the binding rules under "Log functions" then hold for it.
 - `ILoggerFactory` is the contract of `createLogger`, so code that takes a factory, such as `Loggable`, works with any manager.
 
 ## Where to start in the code
@@ -80,5 +86,7 @@ Log functions:
 - `manager.base.ts`: the mode, the destinations and `expose()`.
 - `manager.ts`: `LoggersManager`.
 - `managed.ts`: `ManagedLogger` and the source it follows.
+- `bound.ts`: `BoundLogger`, the base of every logger here, which binds the log functions.
+- `proxy.ts`, `console.ts`: `ProxyLogger`, a switchable logger over a replaceable one, and `ConsoleLogger`, one over the console.
 - `loggable.ts`, `provider.ts`: classes that hold a logger created from a factory.
 - `types.ts`: `ILogger`, `ILoggerFactory` and the modes.

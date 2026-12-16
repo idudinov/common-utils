@@ -1,5 +1,6 @@
 import { BufferedLogger } from '../buffered/buffered.logger.js';
 import { BufferedMemoryLogger } from '../buffered/buffered.memory.js';
+import { LoggersManager } from '../manager.js';
 import type { ILogger } from '../types.js';
 
 describe('logger / buffered', () => {
@@ -66,6 +67,19 @@ describe('logger / buffered', () => {
         expect(mock.log).toHaveBeenCalledWith('test', '\n\t--->', 'log4');
         expect(buffered.entries).toEqual(0);
         expect(buffered.getBuffer()).toEqual([]);
+    });
+
+    test('logger / flush reaches the mode a managed target follows after it changes', () => {
+        const manager = new LoggersManager();
+        const mode = createCustomLogger();
+
+        const buffered = new BufferedLogger('test', manager.create(undefined));
+        manager.setMode(mode);
+
+        buffered.log('log1');
+        buffered.flush();
+
+        expect(mode.log).toHaveBeenCalledWith('test', '\n\t--->', 'log1');
     });
 
     test('memory', () => {

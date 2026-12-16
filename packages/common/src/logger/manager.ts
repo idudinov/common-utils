@@ -13,10 +13,8 @@ const FOLLOWING: ManagedLoggerRole = { kind: 'following' };
  * - Every live logger from {@link create} created without a mode, and every logger from {@link attach}, receives later mode changes.
  */
 export class LoggersManager extends BaseLoggersManager<ManagedLogger> {
-    private _revision = 0;
-
-    private readonly _source: IManagedLoggerSource = {
-        revision: () => this._revision,
+    private readonly _source: { revision: number } & Pick<IManagedLoggerSource, 'resolve'> = {
+        revision: 0,
         resolve: role => this._resolve(role),
     };
 
@@ -49,7 +47,7 @@ export class LoggersManager extends BaseLoggersManager<ManagedLogger> {
     }
 
     protected onChanged() {
-        ++this._revision;
+        ++this._source.revision;
     }
 
     private _resolve(role: ManagedLoggerRole): ILogger | null {

@@ -6,6 +6,7 @@ import { toArbitrary } from '../../../utils/tests/main.js';
 import { CONSOLE, ConsoleLogger } from '../console.js';
 import { EMPTY_FUNCTION, EMPTY_LOGGER } from '../empty.js';
 import type { BaseLoggersManager } from '../manager.base.js';
+import { ProxyLogger } from '../proxy.js';
 
 type TestLogger = ILogger & { readonly isEnabled: boolean };
 type TestManager = BaseLoggersManager<TestLogger>;
@@ -608,6 +609,44 @@ describe('#logger-tests', () => {
       expect(mode.log).not.toHaveBeenCalled();
     });
 
+    test.each(loggerMethods)('manager / a logger follows %s of a console logger used as the mode', method => {
+      const consoleMocks = createConsoleMocks();
+      const consoleLogger = new ConsoleLogger().enable();
+
+      manager.setMode(consoleLogger);
+      const logger = manager.create(undefined);
+
+      logger[method]('enabled');
+      consoleLogger.disable();
+      logger[method]('disabled');
+      consoleLogger.enable();
+      logger[method]('enabled again');
+
+      expect(consoleMocks[method]).toHaveBeenCalledWith('enabled');
+      expect(consoleMocks[method]).not.toHaveBeenCalledWith('disabled');
+      expect(consoleMocks[method]).toHaveBeenCalledWith('enabled again');
+
+      clearMocks(consoleMocks);
+    });
+
+    test('manager / a logger follows the mode change of another manager used as the mode', () => {
+      const other = create();
+      const first = createCustomLogger();
+      const second = createCustomLogger();
+
+      other.setMode(first);
+      manager.setMode(other.create(undefined));
+      const logger = manager.create(undefined);
+
+      logger.log('before');
+      other.setMode(second);
+      logger.log('after');
+
+      expect(first.log).toHaveBeenCalledWith('before');
+      expect(first.log).not.toHaveBeenCalledWith('after');
+      expect(second.log).toHaveBeenCalledWith('after');
+    });
+
     test('manager / does not keep a created logger alive', async () => {
       manager.setMode(createCustomLogger());
       const ref = weakRefTo(() => manager.create('test'));
@@ -653,21 +692,129 @@ describe('#logger-tests', () => {
     });
   });
 
-  describe('LoggersManager call site', () => {
+  describe('call site', () => {
+
+    const createStackRecorder = () => {
+      const recorder = {
+        stack: '',
+        logger: {
+          log: () => { recorder.stack = new Error().stack ?? ''; },
+          warn: EMPTY_FUNCTION,
+          error: EMPTY_FUNCTION,
+        } satisfies ILogger,
+      };
+      return recorder;
+    };
 
     test('a named logger calls the implementation straight from the caller', () => {
       const manager = new LoggersManager();
-      let stack = '';
-      manager.setMode({
-        log: () => { stack = new Error().stack ?? ''; },
-        warn: EMPTY_FUNCTION,
-        error: EMPTY_FUNCTION,
-      });
+      const recorder = createStackRecorder();
+      manager.setMode(recorder.logger);
 
       manager.create('test').log('message');
 
-      const callerFrame = stack.split('\n')[2];
+      const callerFrame = recorder.stack.split('\n')[2];
       expect(callerFrame).toContain(import.meta.filename);
+    });
+
+    test('a named proxy logger calls the implementation straight from the caller', () => {
+      const recorder = createStackRecorder();
+
+      new ProxyLogger(recorder.logger, 'test').log('message');
+
+      const callerFrame = recorder.stack.split('\n')[2];
+      expect(callerFrame).toContain(import.meta.filename);
+    });
+
+    test('a named console logger calls the console straight from the caller', () => {
+      const recorder = createStackRecorder();
+      const consoleMocks = createConsoleMocks();
+      consoleMocks.log.mockImplementation(recorder.logger.log);
+
+      new ConsoleLogger('test').enable().log('message');
+
+      const callerFrames = recorder.stack.split('\n').slice(2);
+      const callerIndex = callerFrames.findIndex(frame => frame.includes(import.meta.filename));
+      expect(callerFrames.slice(0, callerIndex).every(frame => frame.includes('node_modules'))).toBe(true);
+
+      clearMocks(consoleMocks);
+    });
+  });
+
+  describe('log functions follow their implementation', () => {
+
+    const NAMES = [undefined, '[proxy]'];
+
+    test.each(loggerMethods)('proxy loggers, named and unnamed, follow %s of a console logger they wrap', method => {
+      const consoleMocks = createConsoleMocks();
+      const consoleLogger = new ConsoleLogger().enable();
+      const proxies = NAMES.map(name => new ProxyLogger(consoleLogger, name));
+
+      proxies.forEach(proxy => proxy[method]('enabled'));
+      consoleLogger.disable();
+      proxies.forEach(proxy => proxy[method]('disabled'));
+      consoleLogger.enable();
+      proxies.forEach(proxy => proxy[method]('enabled again'));
+
+      NAMES.forEach(name => {
+        const prefix = name ? [name] : [];
+        expect(consoleMocks[method]).toHaveBeenCalledWith(...prefix, 'enabled');
+        expect(consoleMocks[method]).not.toHaveBeenCalledWith(...prefix, 'disabled');
+        expect(consoleMocks[method]).toHaveBeenCalledWith(...prefix, 'enabled again');
+      });
+
+      clearMocks(consoleMocks);
+    });
+
+    test('proxy loggers, named and unnamed, follow the mode change of a manager that created their logger', () => {
+      const manager = new LoggersManager();
+      const first = createCustomLogger();
+      const second = createCustomLogger();
+      manager.setMode(first);
+
+      const proxies = NAMES.map(name => new ProxyLogger(manager.create(undefined), name));
+      proxies.forEach(proxy => proxy.log('before'));
+      manager.setMode(second);
+      proxies.forEach(proxy => proxy.log('after'));
+
+      NAMES.forEach(name => {
+        const prefix = name ? [name] : [];
+        expect(first.log).toHaveBeenCalledWith(...prefix, 'before');
+        expect(first.log).not.toHaveBeenCalledWith(...prefix, 'after');
+        expect(second.log).toHaveBeenCalledWith(...prefix, 'after');
+      });
+    });
+
+    test.each(loggerMethods)('the %s functions stay the same until the implementation replaces its own', method => {
+      const implementation = createCustomLogger();
+      const manager = new LoggersManager();
+      manager.setMode(implementation);
+      const loggers = [
+        new ProxyLogger(implementation, '[proxy]'),
+        new ProxyLogger(implementation),
+        manager.create('[managed]'),
+        manager.create(undefined),
+      ];
+
+      const before = loggers.map(logger => logger[method]);
+      loggers.forEach((logger, i) => expect(logger[method]).toBe(before[i]));
+
+      implementation[method] = vi.fn();
+      loggers.forEach((logger, i) => expect(logger[method]).not.toBe(before[i]));
+    });
+
+    test('a logger uses the replaced name after enable', () => {
+      const consoleMocks = createConsoleMocks();
+      const logger = new ConsoleLogger('first').enable();
+
+      logger.log('before');
+      logger.enable('second');
+      logger.log('after');
+
+      expect(consoleMocks.log).toHaveBeenCalledWith('first', 'before');
+      expect(consoleMocks.log).toHaveBeenCalledWith('second', 'after');
+
+      clearMocks(consoleMocks);
     });
   });
 
