@@ -29,7 +29,7 @@ The motivation to have this – just to control and organize some shared code th
 
 * [Localization](./src/localization/README.md): groups of localized strings (`LocalizedStrings`) that follow one shared language (`LocaleContext`), with patches, async languages and `combineStrings`; `LocalizationManager` is deprecated.
 
-* [Logger interface & console implementation](./src/logger/index.ts): create instance of logger, inject your own implementation or globally enable/disable logger instances by calling `setMode`.
+* [Logger](./src/logger/README.md): loggers that an app switches with one `setMode` call (`LoggersManager`), destinations that receive every log whatever the mode, and `Loggable` for classes that log; a dropped logger is garbage-collected.
 
 * [Math](./src/math/index.ts)
     * [General helpers](./src/math/calc.ts): `clamp`, `round`, `random`, intersections helpers and more;
@@ -89,7 +89,7 @@ npm i @zajno/common
 2. In your code, use each module separately:
 
 ```typescript
-import logger, { ILogger } from '@zajno/common/logger';
+import { type ILogger, LoggersManager } from '@zajno/common/logger';
 ```
 
 ### Local development (a guide to Yalc)
