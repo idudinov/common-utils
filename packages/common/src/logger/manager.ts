@@ -1,100 +1,58 @@
-import { Getter } from '../types/getter.js';
-import type { ILogger, LoggerModes } from './types.js';
-import { CONSOLE } from './console.js';
+import { EMPTY_FUNCTION, EMPTY_LOGGER } from './empty.js';
+import { BaseLoggersManager } from './manager.base.js';
 import { ProxyLogger } from './proxy.js';
-import { batchLoggers } from './batch.js';
+import type { ILogger, LoggerModes } from './types.js';
 
-export class LoggersManager {
-    /** Storage for instances created by this manager */
-    private readonly _managed = new Set<ProxyLogger>();
+const MIN_PRUNE_SIZE = 64;
 
-    /** Storage for all attached instances. */
-    private readonly _all = new Set<ProxyLogger>();
+/**
+ * Tracks its loggers without keeping them alive.
+ *
+ * Guarantees:
+ * - A logger the app drops can be garbage-collected.
+ * - Every live logger receives later mode and destination changes.
+ */
+export class LoggersManager extends BaseLoggersManager {
+    private readonly _registry = new Set<WeakRef<ProxyLogger>>();
 
-    /** Current main mode. */
-    private _mode: LoggerModes = false;
+    /** Maps each tracked logger to its entry in the registry. */
+    private readonly _members = new WeakMap<ProxyLogger, WeakRef<ProxyLogger>>();
 
-    /** Additionally attached logger destinations (e.g. for analytics) */
-    private readonly _destinations: ProxyLogger[] = [];
+    /** Tracked loggers that came from {@link create}. */
+    private readonly _managed = new WeakSet<ProxyLogger>();
 
-    public get mode() { return this._mode; }
+    /** Registry size that triggers removing dead entries when a logger is added. */
+    private _pruneAt = MIN_PRUNE_SIZE;
 
-    /** Creates and attaches an logger instance created from the current mode  */
-    public create(name: string | undefined, mode: undefined | LoggerModes = undefined): ILogger {
-        const impl = this._createImplementation(mode);
-        const result = batchLoggers(impl, ...this._destinations);
+    public create(name: string | undefined, mode?: LoggerModes): ILogger {
+        const impl = this.createImplementation(mode) ?? EMPTY_LOGGER;
 
-        const proxy = new ProxyLogger(result, name);
-        this._managed.add(proxy);
-        this._all.add(proxy);
+        const proxy = new ProxyLogger(impl, name);
+        this._track(proxy, true);
         return proxy;
     }
 
-    /** Attaches existing instance, optionally adds name prefix to it.
-     *
-     * Useful when it's needed to enable/disable independent logger when this manager's mode changes.
-     *
-     * @returns - The attached logger instance wrapped in a ProxyLogger.
-    */
     public attach(instance: ILogger, name?: string): ProxyLogger {
         const proxy = new ProxyLogger(instance, name);
-        this._all.add(proxy);
-        this._updateAll(this._mode);
+        this._track(proxy, false);
+        this.onChanged();
         return proxy;
-    }
-
-    /**
-     * Adds a destination to the logger manager.
-     *
-     * This is useful for analytics or other purposes where you want to log to multiple destinations.
-     *
-     * @param target - Target logger instance that will recieve all logs disregarding current active mode.
-     * @param name - An optional name for the destination (prepended to every log message).
-     * @returns - A function to remove the destination.
-     */
-    public addDestination(target: ILogger, name?: string): () => void {
-        const proxy = new ProxyLogger(target, name);
-        this._destinations.push(proxy);
-        this._updateAll(this._mode);
-
-        return () => {
-            const index = this._destinations.findIndex((d) => d === proxy);
-            if (index !== -1) {
-                this._destinations.splice(index, 1);
-                this._updateAll(this._mode);
-            }
-        };
-    }
-
-    /**
-     * Sets the current mode if changed, for all attached instances.
-     *
-     * All internally created loggers implementation will be overridden with a new implementation according to the new mode.
-     *
-     * The rest just attached loggers will be just enabled/disabled based on input mode.
-     * */
-    public setMode(mode: LoggerModes | null | undefined) {
-        if (this._mode === mode) {
-            return;
-        }
-
-        this._mode = mode || false;
-        this._updateAll(this._mode);
     }
 
     public recognize(instance: ILogger) {
-        const result = this._findInstance(instance);
-        return result ? instance : null;
+        return instance instanceof ProxyLogger && this._members.has(instance)
+            ? instance
+            : null;
     }
 
-    /** Detaches instance so it won't be affected by setting mode later on, optionally disables it */
     public detach(instance: ILogger, terminate = false) {
         const recognized = this.recognize(instance);
         if (!recognized) {
             return false;
         }
 
-        this._all.delete(recognized);
+        this._registry.delete(this._members.get(recognized)!);
+        this._members.delete(recognized);
         this._managed.delete(recognized);
 
         if (terminate) {
@@ -104,76 +62,51 @@ export class LoggersManager {
         return true;
     }
 
-    private _updateAll(mode: LoggerModes) {
-        if (!mode) {
-            for (const l of this._all) {
-                l.disable();
-            }
+    protected onChanged() {
+        // one implementation is shared by all managed loggers
+        const impl = this.mode ? this.createImplementation() : null;
+        if (!impl) {
+            this._forEachLive(l => l.disable());
             return;
         }
 
-        // implementation is shared for all attached loggers
-        const impl = this._createImplementation();
-        if (!impl && this._destinations.length === 0) {
-            // ending up with missing implementation
-            this._updateAll(false);
-            return;
-        }
-
-        const result = batchLoggers(impl, ...this._destinations);
-
-        for (const l of this._all) {
+        this._forEachLive(l => {
             if (this._managed.has(l)) {
-                l.setLogger(result);
+                l.setLogger(impl);
             } else {
                 l.enable();
             }
-        }
-
+        });
     }
 
-    private _findInstance(instance: ILogger): instance is ProxyLogger {
-        if (!(instance instanceof ProxyLogger)) {
-            return false;
+    private _track(proxy: ProxyLogger, managed: boolean) {
+        if (this._registry.size >= this._pruneAt) {
+            this._prune();
         }
 
-        return this._all.has(instance);
-    }
-
-    private _createImplementation(overrideMode: LoggerModes | undefined = undefined): ILogger | null {
-        const mode = overrideMode !== undefined
-            ? overrideMode
-            : this._mode;
-
-        switch (mode) {
-            case 'console': {
-                return CONSOLE;
-            }
-
-            case false: {
-                return null;
-            }
-
-            default: {
-                return Getter.toValue(mode);
-            }
+        const ref = new WeakRef(proxy);
+        this._registry.add(ref);
+        this._members.set(proxy, ref);
+        if (managed) {
+            this._managed.add(proxy);
         }
     }
 
-    public expose() {
-        const createLogger = this.create.bind(this);
-        const detachLogger = this.detach.bind(this);
-        const setMode = this.setMode.bind(this);
-        const getMode = () => this.mode;
+    private _prune() {
+        this._forEachLive(EMPTY_FUNCTION);
+    }
 
-        const logger: ILogger = createLogger(undefined, false);
+    /** Removes the entries of collected loggers while visiting the live ones. */
+    private _forEachLive(action: (logger: ProxyLogger) => void) {
+        for (const ref of this._registry) {
+            const logger = ref.deref();
+            if (logger) {
+                action(logger);
+            } else {
+                this._registry.delete(ref);
+            }
+        }
 
-        return {
-            createLogger,
-            detachLogger,
-            setMode,
-            getMode,
-            logger,
-        };
+        this._pruneAt = Math.max(MIN_PRUNE_SIZE, this._registry.size * 2);
     }
 }
