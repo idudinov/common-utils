@@ -310,12 +310,14 @@ describe('#logger-tests', () => {
       manager.setMode('console');
       expect(manager.mode).toBe('console');
       expect(logger.isEnabled).toBe(true);
+      logger.log('enabled');
+      expect(mock.log).toHaveBeenCalledWith('enabled');
 
       manager.setMode(false);
       expect(manager.mode).toBe(false);
       expect(logger.isEnabled).toBe(false);
-
-      expect((logger as any)._logger).toBe(mock);
+      logger.log('disabled');
+      expect(mock.log).toHaveBeenCalledTimes(1);
 
       expect(manager.detach(mock)).toBe(false);
 
@@ -528,6 +530,24 @@ describe('#logger-tests', () => {
       expect(dest.log).not.toHaveBeenCalled();
     });
 
+    test('manager / detach takes the current implementation of a logger not read since the last change', () => {
+      const first = createCustomLogger();
+      const second = createCustomLogger();
+      const third = createCustomLogger();
+
+      manager.setMode(first);
+      const logger = manager.create('test');
+      manager.setMode(second);
+
+      expect(manager.detach(logger)).toBe(true);
+      manager.setMode(third);
+      logger.log('log');
+
+      expect(second.log).toHaveBeenCalledWith('test', 'log');
+      expect(first.log).not.toHaveBeenCalled();
+      expect(third.log).not.toHaveBeenCalled();
+    });
+
     test.each(NO_IMPLEMENTATION_MODES)('manager / destinations receive logs of created loggers when the mode is $name', ({ mode }) => {
       const main = createCustomLogger();
       const dest = createCustomLogger();
@@ -633,23 +653,21 @@ describe('#logger-tests', () => {
     });
   });
 
-  describe('LoggersManager registry', () => {
+  describe('LoggersManager call site', () => {
 
-    test('dead entries are removed when creating loggers', async () => {
+    test('a named logger calls the implementation straight from the caller', () => {
       const manager = new LoggersManager();
-      manager.setMode(createCustomLogger());
+      let stack = '';
+      manager.setMode({
+        log: () => { stack = new Error().stack ?? ''; },
+        warn: EMPTY_FUNCTION,
+        error: EMPTY_FUNCTION,
+      });
 
-      const createAndDrop = (count: number) => {
-        for (let i = 0; i < count; ++i) {
-          manager.create('dropped');
-        }
-      };
+      manager.create('test').log('message');
 
-      createAndDrop(300);
-      await collectGarbage();
-      createAndDrop(300);
-
-      expect((manager as any)._registry.size).toBeLessThan(450);
+      const callerFrame = stack.split('\n')[2];
+      expect(callerFrame).toContain(import.meta.filename);
     });
   });
 
