@@ -5,6 +5,7 @@
     "check": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src/**/*.ts?(x)",
     "test": "vitest run --coverage",
+    "bench": "vitest bench --run --coverage.enabled=false --reporter=verbose",
     "dev": "tsc -b --watch"
   },
   "aliases": {

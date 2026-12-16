@@ -37,6 +37,7 @@ Defined in [`tasks.json`](./packages/scripts/tasks.json); these forward extra ar
 | `check` | `tsc -p tsconfig.json --noEmit` |
 | `lint` | `eslint src/**/*.ts?(x)` |
 | `test` | `vitest run --coverage` |
+| `bench` | `vitest bench --run --coverage.enabled=false --reporter=verbose` |
 | `dev` (alias `build:w`) | `tsc -b --watch` |
 | `clean` | `rimraf ./dist *.tsbuildinfo` |
 

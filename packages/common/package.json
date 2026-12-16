@@ -29,6 +29,7 @@
     "update-exports": "task update-exports",
     "lint": "task lint",
     "test": "task test",
+    "bench": "task bench",
     "check": "task check",
     "check:publish": "task check:publish",
     "publish:local": "task publish:local",
