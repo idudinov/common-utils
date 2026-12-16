@@ -1,4 +1,4 @@
-import { batchLoggers, type ILogger, type LoggerFunction, type LoggerModes, LoggersManager } from '../index.js';
+import { batchLoggers, type ILogger, type ILoggerFactory, type LoggerFunction, type LoggerModes, LoggersManager } from '../index.js';
 import { faker } from '@faker-js/faker';
 import fc from 'fast-check';
 import type { MockInstance } from 'vitest';
@@ -7,13 +7,21 @@ import { CONSOLE, ConsoleLogger } from '../console.js';
 import { EMPTY_FUNCTION, EMPTY_LOGGER } from '../empty.js';
 import type { BaseLoggersManager } from '../manager.base.js';
 
+type TestLogger = ILogger & { readonly isEnabled: boolean };
+type TestManager = BaseLoggersManager<TestLogger>;
+
 type ManagerEntry = {
   name: string;
-  create: () => BaseLoggersManager;
+  create: () => TestManager;
 };
 
 const MANAGERS: ManagerEntry[] = [
   { name: 'LoggersManager', create: () => new LoggersManager() },
+];
+
+const NO_IMPLEMENTATION_MODES: { name: string; mode: LoggerModes }[] = [
+  { name: 'false', mode: false },
+  { name: 'a getter returning null', mode: () => null! },
 ];
 
 describe('#logger-tests', () => {
@@ -52,11 +60,11 @@ describe('#logger-tests', () => {
   });
 
   describe.each(MANAGERS)('$name', ({ create }) => {
-    let manager: BaseLoggersManager;
+    let manager: TestManager;
     let logger: ILogger;
     let getMode: () => LoggerModes;
-    let setMode: BaseLoggersManager['setMode'];
-    let createLogger: BaseLoggersManager['create'];
+    let setMode: TestManager['setMode'];
+    let createLogger: ILoggerFactory;
 
     beforeEach(() => {
       manager = create();
@@ -361,7 +369,7 @@ describe('#logger-tests', () => {
       expect(mockDest.log).not.toHaveBeenCalled();
     });
 
-    test('manager / mode change reaches loggers created with their own mode', () => {
+    test('manager / mode change keeps loggers created with their own mode', () => {
       const own = createCustomLogger();
       const next = createCustomLogger();
 
@@ -372,18 +380,113 @@ describe('#logger-tests', () => {
       manager.setMode(next);
       logger.log('after');
 
-      expect(next.log).toHaveBeenCalledWith('test', 'after');
-      expect(own.log).toHaveBeenCalledTimes(1);
+      expect(own.log).toHaveBeenCalledWith('test', 'after');
+      expect(next.log).not.toHaveBeenCalled();
     });
 
-    test('manager / setting the current mode keeps loggers created with their own mode', () => {
+    test('manager / own mode false stays disabled for the main output after a mode change', () => {
+      const next = createCustomLogger();
+
+      const logger = manager.create('test', false);
+      manager.setMode(next);
+      logger.log('log');
+
+      expect(next.log).not.toHaveBeenCalled();
+    });
+
+    test('manager / setting the current mode does not call the mode again', () => {
+      const mode = vi.fn(createCustomLogger);
+
+      manager.setMode(mode);
+      manager.setMode(mode);
+
+      expect(mode).toHaveBeenCalledTimes(1);
+    });
+
+    test('manager / mode function runs once per mode change', () => {
+      const first = vi.fn(createCustomLogger);
+      const second = vi.fn(createCustomLogger);
+
+      manager.setMode(first);
+      manager.create('created');
+      manager.create('own', createCustomLogger());
+      manager.attach(createCustomLogger(), 'attached');
+      const removeDest = manager.addDestination(createCustomLogger(), 'dest');
+      manager.create('after destination');
+      removeDest();
+      manager.create('after removal');
+
+      expect(first).toHaveBeenCalledTimes(1);
+
+      manager.setMode(second);
+      manager.create('created');
+      manager.attach(createCustomLogger(), 'attached');
+
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
+    });
+
+    test('manager / mode function of a logger created with its own mode runs once', () => {
+      const own = createCustomLogger();
+      const ownMode = vi.fn(() => own);
+      const dest = createCustomLogger();
+
+      manager.addDestination(dest, 'dest');
+      const logger = manager.create('test', ownMode);
+      manager.setMode(createCustomLogger());
+      const removeOther = manager.addDestination(createCustomLogger(), 'other');
+      removeOther();
+      logger.log('1');
+      logger.log('2');
+
+      expect(ownMode).toHaveBeenCalledTimes(1);
+      expect(own.log).toHaveBeenCalledTimes(2);
+      expect(dest.log).toHaveBeenCalledTimes(2);
+    });
+
+    test('manager / destinations reach loggers created with their own mode', () => {
+      const own = createCustomLogger();
+      const early = createCustomLogger();
+      const late = createCustomLogger();
+
+      const removeEarly = manager.addDestination(early, 'early');
+      const logger = manager.create('test', own);
+      const removeLate = manager.addDestination(late, 'late');
+      logger.log('1');
+
+      expect(own.log).toHaveBeenCalledWith('test', '1');
+      expect(early.log).toHaveBeenCalledWith('early', 'test', '1');
+      expect(late.log).toHaveBeenCalledWith('late', 'test', '1');
+
+      removeEarly();
+      removeLate();
+      logger.log('2');
+
+      expect(own.log).toHaveBeenCalledTimes(2);
+      expect(early.log).toHaveBeenCalledTimes(1);
+      expect(late.log).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(NO_IMPLEMENTATION_MODES)('manager / destinations reach a logger created with the own mode $name', ({ mode }) => {
+      const main = createCustomLogger();
+      const dest = createCustomLogger();
+
+      manager.setMode(main);
+      const logger = manager.create('test', mode);
+      manager.addDestination(dest, 'dest');
+      logger.log('log');
+
+      expect(dest.log).toHaveBeenCalledWith('dest', 'test', 'log');
+      expect(main.log).not.toHaveBeenCalled();
+    });
+
+    test('manager / attaching a logger keeps loggers created with their own mode', () => {
       const own = createCustomLogger();
       const current = createCustomLogger();
 
       manager.setMode(current);
       const logger = manager.create('test', own);
-
-      manager.setMode(current);
+      manager.attach(createCustomLogger(), 'attached');
       logger.log('log');
 
       expect(own.log).toHaveBeenCalledWith('test', 'log');
@@ -425,6 +528,54 @@ describe('#logger-tests', () => {
       expect(dest.log).not.toHaveBeenCalled();
     });
 
+    test.each(NO_IMPLEMENTATION_MODES)('manager / destinations receive logs of created loggers when the mode is $name', ({ mode }) => {
+      const main = createCustomLogger();
+      const dest = createCustomLogger();
+      const instance = createCustomLogger();
+
+      manager.setMode(main);
+      const before = manager.create('before');
+      const attached = manager.attach(instance, 'attached');
+
+      manager.setMode(mode);
+      const removeDest = manager.addDestination(dest, 'dest');
+      const after = manager.create('after');
+
+      before.log('1');
+      after.log('2');
+      attached.log('3');
+
+      expect(dest.log).toHaveBeenCalledTimes(2);
+      expect(dest.log).toHaveBeenCalledWith('dest', 'before', '1');
+      expect(dest.log).toHaveBeenCalledWith('dest', 'after', '2');
+      expect(main.log).not.toHaveBeenCalled();
+      expect(instance.log).not.toHaveBeenCalled();
+
+      removeDest();
+      before.log('4');
+      after.log('5');
+
+      expect(dest.log).toHaveBeenCalledTimes(2);
+    });
+
+    test('manager / default logger reaches a destination added later when the mode is false', () => {
+      const dest = createCustomLogger();
+
+      manager.addDestination(dest, 'dest');
+      logger.log('log');
+
+      expect(dest.log).toHaveBeenCalledWith('dest', 'log');
+    });
+
+    test('manager / default logger follows the mode', () => {
+      const mode = createCustomLogger();
+
+      setMode(mode);
+      logger.log('log');
+
+      expect(mode.log).toHaveBeenCalledWith('log');
+    });
+
     test('manager / attached logger keeps its instance on mode change', () => {
       const instance = createCustomLogger();
       const mode = createCustomLogger();
@@ -440,6 +591,14 @@ describe('#logger-tests', () => {
     test('manager / does not keep a created logger alive', async () => {
       manager.setMode(createCustomLogger());
       const ref = weakRefTo(() => manager.create('test'));
+
+      await collectGarbage();
+
+      expect(ref.deref()).toBeUndefined();
+    });
+
+    test('manager / does not keep a logger created with its own mode alive', async () => {
+      const ref = weakRefTo(() => manager.create('test', createCustomLogger));
 
       await collectGarbage();
 

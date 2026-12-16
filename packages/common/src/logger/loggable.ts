@@ -3,7 +3,7 @@ import type { Nullable } from '../types/misc.js';
 import { EMPTY_LOGGER } from './empty.js';
 import type { ILogger, ILoggerFactory } from './types.js';
 
-/** Helper base class for storing and using a logger instance. */
+/** Holds the logger of a class that logs, set directly or created from a factory. */
 export class Loggable {
 
     private _logger: ILogger = EMPTY_LOGGER;
@@ -14,12 +14,13 @@ export class Loggable {
         }
     }
 
-    /** Returns current logger ({@linkcode ILogger}), or {@link EMPTY_LOGGER} if not set via {@linkcode Loggable.setLogger} or {@linkcode Loggable.setLoggerFactory}. */
+    /** The current logger, or one that drops every message when none is set. */
     protected get logger(): ILogger { return this._logger; }
 
-    /** @returns Whether logger has been set */
+    /** Whether a logger is set. */
     protected get hasLogger(): boolean { return !!this._logger && this._logger !== EMPTY_LOGGER; }
 
+    /** Sets the logger; `null`, or a getter that returns `null`, clears it. */
     public setLogger(logger: Getter<Nullable<ILogger>>) {
         const res = Getter.toValue(logger);
         this._logger = res ?? EMPTY_LOGGER;
@@ -27,6 +28,7 @@ export class Loggable {
         return this;
     }
 
+    /** Sets the logger to one that `factory` creates, with the name formatted by {@link getLoggerName}; `null` clears it. */
     public setLoggerFactory(factory: ILoggerFactory | null, ...args: Parameters<ILoggerFactory>) {
         if (!factory) {
             return this.setLogger(null);
@@ -36,12 +38,12 @@ export class Loggable {
         return this.setLogger(res);
     }
 
-    /** Override this method to customize logger name formatting which is used in {@link Loggable._createLogger} */
+    /** Formats the name passed to the factory: `[name]`, or an empty string without a name. */
     protected getLoggerName(name: string | undefined) {
         return name ? `[${name}]` : '';
     }
 
-    /** Helper for creating a logger instance with factory and params. */
+    /** Creates a logger with `factory`, formatting the name with {@link getLoggerName}. */
     protected _createLogger(factory: ILoggerFactory, ...args: Parameters<ILoggerFactory>) {
         const [originalName, ...rest] = args;
         return factory(

@@ -3,6 +3,20 @@ import { BaseLoggersManager } from './manager.base.js';
 import { ProxyLogger } from './proxy.js';
 import type { ILogger, LoggerModes } from './types.js';
 
+/**
+ * How a tracked logger gets its implementation.
+ *
+ * Kinds:
+ * - `following`: from `create` without a mode.
+ * - `own`: from `create` with a mode, holding the logger the mode resolved to at creation.
+ * - `attached`: from `attach`.
+ */
+type Role =
+    | { readonly kind: 'attached' | 'following' }
+    | { readonly kind: 'own'; readonly implementation: ILogger | null };
+
+type Member = Role & { readonly ref: WeakRef<ProxyLogger> };
+
 const MIN_PRUNE_SIZE = 64;
 
 /**
@@ -10,36 +24,39 @@ const MIN_PRUNE_SIZE = 64;
  *
  * Guarantees:
  * - A logger the app drops can be garbage-collected.
- * - Every live logger receives later mode and destination changes.
+ * - Every live logger from {@link create} receives later destination changes.
+ * - Every live logger from {@link create} created without a mode, and every logger from {@link attach}, receives later mode changes.
  */
-export class LoggersManager extends BaseLoggersManager {
+export class LoggersManager extends BaseLoggersManager<ProxyLogger> {
     private readonly _registry = new Set<WeakRef<ProxyLogger>>();
 
-    /** Maps each tracked logger to its entry in the registry. */
-    private readonly _members = new WeakMap<ProxyLogger, WeakRef<ProxyLogger>>();
-
-    /** Tracked loggers that came from {@link create}. */
-    private readonly _managed = new WeakSet<ProxyLogger>();
+    /** Maps each tracked logger to its registry data. */
+    private readonly _members = new WeakMap<ProxyLogger, Member>();
 
     /** Registry size that triggers removing dead entries when a logger is added. */
     private _pruneAt = MIN_PRUNE_SIZE;
 
-    public create(name: string | undefined, mode?: LoggerModes): ILogger {
-        const impl = this.createImplementation(mode) ?? EMPTY_LOGGER;
+    public create(name: string | undefined, mode?: LoggerModes): ProxyLogger {
+        const role: Role = mode === undefined
+            ? { kind: 'following' }
+            : { kind: 'own', implementation: this.resolveMode(mode) };
 
-        const proxy = new ProxyLogger(impl, name);
-        this._track(proxy, true);
+        const proxy = new ProxyLogger(this._implementationOf(role) ?? EMPTY_LOGGER, name);
+        this._track(proxy, role);
         return proxy;
     }
 
     public attach(instance: ILogger, name?: string): ProxyLogger {
         const proxy = new ProxyLogger(instance, name);
-        this._track(proxy, false);
-        this.onChanged();
+        this._track(proxy, { kind: 'attached' });
+        if (!this.modeImplementation) {
+            proxy.disable();
+        }
+
         return proxy;
     }
 
-    public recognize(instance: ILogger) {
+    public recognize(instance: ILogger): ProxyLogger | null {
         return instance instanceof ProxyLogger && this._members.has(instance)
             ? instance
             : null;
@@ -51,9 +68,8 @@ export class LoggersManager extends BaseLoggersManager {
             return false;
         }
 
-        this._registry.delete(this._members.get(recognized)!);
+        this._registry.delete(this._members.get(recognized)!.ref);
         this._members.delete(recognized);
-        this._managed.delete(recognized);
 
         if (terminate) {
             recognized.disable();
@@ -63,33 +79,34 @@ export class LoggersManager extends BaseLoggersManager {
     }
 
     protected onChanged() {
-        // one implementation is shared by all managed loggers
-        const impl = this.mode ? this.createImplementation() : null;
-        if (!impl) {
-            this._forEachLive(l => l.disable());
-            return;
-        }
+        const attachedEnabled = !!this.modeImplementation;
 
-        this._forEachLive(l => {
-            if (this._managed.has(l)) {
-                l.setLogger(impl);
+        this._forEachLive(logger => {
+            const member = this._members.get(logger)!;
+            if (member.kind !== 'attached') {
+                logger.setLogger(this._implementationOf(member));
+            } else if (attachedEnabled) {
+                logger.enable();
             } else {
-                l.enable();
+                logger.disable();
             }
         });
     }
 
-    private _track(proxy: ProxyLogger, managed: boolean) {
+    private _implementationOf(role: Role) {
+        return role.kind === 'own'
+            ? this.batchWithDestinations(role.implementation)
+            : this.implementation;
+    }
+
+    private _track(proxy: ProxyLogger, role: Role) {
         if (this._registry.size >= this._pruneAt) {
             this._prune();
         }
 
         const ref = new WeakRef(proxy);
         this._registry.add(ref);
-        this._members.set(proxy, ref);
-        if (managed) {
-            this._managed.add(proxy);
-        }
+        this._members.set(proxy, { ...role, ref });
     }
 
     private _prune() {
